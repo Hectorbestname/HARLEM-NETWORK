@@ -4,6 +4,7 @@ const {
   EmbedBuilder,
   ActionRowBuilder,
   StringSelectMenuBuilder,
+  StringSelectMenuOptionBuilder,
   ButtonBuilder,
   ButtonStyle,
   ChannelType,
@@ -28,11 +29,18 @@ const FOOTER_ICON_URL = "https://ORNEK.com/harlem-icon.png";
 
 // Panel yazıları
 const PANEL_BASLIK = "HARLEM FFA ARENA | DESTEK MERKEZİ";
-const PANEL_ALT_YAZI = "HARLEM ARENA | DESTEK EKİBİ";
 const PANEL_FOOTER = "HARLEM FFA ARENA";
+// Panelin ana yazısı (istediğin gibi değiştir). {KONULAR} yerine konu listesi gelir.
+const PANEL_ACIKLAMA =
+  "Yardıma mı ihtiyacın var? Biz buradayız!\n\n" +
+  "Aşağıdaki menüden destek talebi oluşturabilirsin.\n\n" +
+  "**Destek Konuları**\n{KONULAR}\n\n" +
+  "Lütfen gereksiz ticket açmayın.";
 const EMBED_RENK = 0x0050ff;
 
-// Ticket türleri -> emojileri buradan değiştir
+// Ticket türleri -> emojileri buradan değiştir.
+// Özel emoji (emoji.gg / Google emoji) kullanmak için: emojiyi sunucuna yükle (Sunucu Ayarları > Emoji),
+// sonra herhangi bir kanalda \:emojiadi: yaz, çıkan <:emojiadi:123456789012345678> yazısını aşağıya yapıştır.
 const TICKET_TURLERI = [
   { key: "genel", ad: "Genel Destek", emoji: "🌐", aciklama: "Sunucu veya Discord hakkında yardım almak için bu ticketı açabilirsin." },
   { key: "sikayet", ad: "Oyuncu Şikayeti", emoji: "👤", aciklama: "Kural ihlali yapan oyuncuları kanıtlarıyla birlikte bize bildirebilirsin." },
@@ -72,15 +80,8 @@ const slashKomutlar = [
     .addStringOption((o) => o.setName("mesaj").setDescription("Gönderilecek mesaj").setRequired(true))
     .setDefaultMemberPermissions(ADMIN).setDMPermission(false),
   new SlashCommandBuilder()
-    .setName("ticketpanel").setDescription("Ticket açma panelini gönderir")
-    .setDefaultMemberPermissions(ADMIN).setDMPermission(false),
-  new SlashCommandBuilder()
-    .setName("ticketekle").setDescription("Ticketa kullanıcı ekler")
-    .addUserOption((o) => o.setName("kullanici").setDescription("Eklenecek kullanıcı").setRequired(true))
-    .setDefaultMemberPermissions(ADMIN).setDMPermission(false),
-  new SlashCommandBuilder()
-    .setName("ticketcikar").setDescription("Ticketdan kullanıcı çıkarır")
-    .addUserOption((o) => o.setName("kullanici").setDescription("Çıkarılacak kullanıcı").setRequired(true))
+    .setName("ticket").setDescription("Ticket sistemi")
+    .addSubcommand((sc) => sc.setName("panel").setDescription("Ticket açma panelini gönderir"))
     .setDefaultMemberPermissions(ADMIN).setDMPermission(false),
 ].map((c) => c.toJSON());
 
@@ -97,12 +98,13 @@ function panelRow() {
       .setCustomId("harlem_ticket_secim")
       .setPlaceholder("Bir seçenek seç...")
       .addOptions(
-        TICKET_TURLERI.map((t) => ({
-          label: t.ad,
-          value: t.key,
-          description: t.aciklama.slice(0, 100),
-          emoji: t.emoji,
-        }))
+        TICKET_TURLERI.map((t) =>
+          new StringSelectMenuOptionBuilder()
+            .setLabel(t.ad)
+            .setValue(t.key)
+            .setDescription(t.aciklama.slice(0, 100))
+            .setEmoji(t.emoji)
+        )
       )
   );
 }
@@ -134,37 +136,18 @@ const komutlar = {
     return ctx.reply("Mesaj gönderildi ✅", true, true);
   },
 
-  async ticketpanel(ctx) {
+  async ticket(ctx, { alt }) {
+    if (alt !== "panel") return ctx.reply("❌ Kullanım: `h!ticket panel` veya `/ticket panel`", true);
     const konular = TICKET_TURLERI.map((t) => `• ${t.ad}`).join("\n");
     const embed = new EmbedBuilder()
       .setTitle(PANEL_BASLIK)
-      .setDescription(
-        "Yardıma mı ihtiyacın var? Biz buradayız!\n\n" +
-          "Aşağıdaki menüden destek talebi oluşturabilirsin.\n\n" +
-          `**Destek Konuları**\n${konular}\n\n` +
-          "Lütfen gereksiz ticket açmayın. Ekibimiz en kısa sürede sizinle ilgilenecektir.\n\n" +
-          `**${PANEL_ALT_YAZI}**`
-      )
+      .setDescription(PANEL_ACIKLAMA.replace("{KONULAR}", konular))
       .setColor(EMBED_RENK)
       .setThumbnail(PANEL_RESIM_URL)
       .setFooter({ text: PANEL_FOOTER, iconURL: FOOTER_ICON_URL });
 
     await ctx.channel.send({ embeds: [embed], components: [panelRow()] });
     return ctx.reply("Panel gönderildi ✅", true, true);
-  },
-
-  async ticketekle(ctx, { hedef }) {
-    if (!ticketMi(ctx.channel)) return ctx.reply("❌ Bu komut sadece ticket kanalında kullanılır.", true);
-    if (!hedef) return ctx.reply("❌ Kullanıcı bulunamadı.", true);
-    await ctx.channel.permissionOverwrites.edit(hedef.id, { ViewChannel: true, SendMessages: true });
-    return ctx.reply(`✅ ${hedef} ticketa eklendi.`);
-  },
-
-  async ticketcikar(ctx, { hedef }) {
-    if (!ticketMi(ctx.channel)) return ctx.reply("❌ Bu komut sadece ticket kanalında kullanılır.", true);
-    if (!hedef) return ctx.reply("❌ Kullanıcı bulunamadı.", true);
-    await ctx.channel.permissionOverwrites.delete(hedef.id);
-    return ctx.reply(`✅ ${hedef} ticketdan çıkarıldı.`);
   },
 };
 
@@ -193,7 +176,7 @@ client.on(Events.MessageCreate, async (message) => {
   };
 
   // h!msg ve h!ticketpanel: komut mesajını sil
-  if (ad === "msg" || ad === "ticketpanel") await message.delete().catch(() => {});
+  if (ad === "msg" || (ad === "ticket" && (args[0] || "").toLowerCase() === "panel")) await message.delete().catch(() => {});
 
   let hedef = message.mentions.members.first() || null;
   if (!hedef && args[0] && /^\d{17,20}$/.test(args[0])) {
@@ -203,7 +186,7 @@ client.on(Events.MessageCreate, async (message) => {
   const mesaj = raw.slice(adRaw.length).trim();
 
   try {
-    await komutlar[ad](ctx, { hedef, sebep, mesaj });
+    await komutlar[ad](ctx, { hedef, sebep, mesaj, alt: (args[0] || "").toLowerCase() });
   } catch (err) {
     console.error(err);
     message.channel.send("❌ Bir hata oluştu, yetkilerimi kontrol et.").catch(() => {});
@@ -241,6 +224,7 @@ client.on(Events.InteractionCreate, async (interaction) => {
         hedef,
         sebep: interaction.options.getString("sebep") || "Sebep belirtilmedi",
         mesaj: interaction.options.getString("mesaj"),
+        alt: ad === "ticket" ? interaction.options.getSubcommand() : null,
       });
     }
 
@@ -288,7 +272,7 @@ client.on(Events.InteractionCreate, async (interaction) => {
       const embed = new EmbedBuilder()
         .setTitle(`${tur.emoji} ${tur.ad}`)
         .setDescription(
-          `Merhaba ${interaction.user}, ticketın açıldı.\nKonunu detaylıca yaz, yetkililer en kısa sürede ilgilenecek.`
+          `Merhaba ${interaction.user}, ticketın açıldı.\nKonunu detaylıca yaz, en kısa sürede ilgilenilecek.`
         )
         .setColor(EMBED_RENK)
         .setFooter({ text: PANEL_FOOTER, iconURL: FOOTER_ICON_URL });
